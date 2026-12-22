@@ -15,8 +15,7 @@ class Settings(BaseSettings):
 
     FRONTEND_URL: str = "http://localhost:5173"
 
-    MONGODB_URI: SecretStr = SecretStr("")
-    MONGODB_DB_NAME: str = "dellivery_ndr_rescue"
+    DATABASE_URL: SecretStr = SecretStr("")
 
     TMS_BASE_URL: str = ""
     TMS_API_KEY: SecretStr = SecretStr("")

@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     GROQ_API_KEY: SecretStr = SecretStr("")
 
     REDIS_URL: str = "redis://localhost:6379/0"
+    TMS_RATE_LIMIT: int = 25
+    TMS_MAX_RETRIES: int = 3
 
     ENABLE_EVAL_ROUTES: bool = False
 

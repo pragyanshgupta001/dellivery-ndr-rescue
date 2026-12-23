@@ -15,7 +15,8 @@ The platform will integrate with the Dellivery TMS sandbox, initiate multilingua
 - Frontend: React, Vite, Tailwind CSS
 - Backend: Python, FastAPI
 - AI Orchestration: LangChain, LangGraph
-- Database: MongoDB
+- Database: PostgreSQL, SQLAlchemy, Alembic
+- LLM Provider: Gnani, Groq
 - Infrastructure: Redis, Docker
 
 ## Project Status

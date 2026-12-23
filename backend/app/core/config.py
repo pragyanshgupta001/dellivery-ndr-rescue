@@ -20,7 +20,16 @@ class Settings(BaseSettings):
     TMS_BASE_URL: str = ""
     TMS_API_KEY: SecretStr = SecretStr("")
 
+    GNANI_API_KEY: SecretStr = SecretStr("")
+    GNANI_BASE_URL: str = "https://api.vachana.ai/v1"
+    GNANI_MODEL: str = "evon-v3.5"
+
     GROQ_API_KEY: SecretStr = SecretStr("")
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
+
+    LLM_PRIMARY_PROVIDER: str = "gnani"
+    LLM_FALLBACK_PROVIDER: str = "groq"
+    LLM_TIMEOUT_SECONDS: float = 15.0
 
     CUSTOMER_HASH_SECRET: SecretStr = SecretStr("")
 

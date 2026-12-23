@@ -22,6 +22,8 @@ class Settings(BaseSettings):
 
     GROQ_API_KEY: SecretStr = SecretStr("")
 
+    CUSTOMER_HASH_SECRET: SecretStr = SecretStr("")
+
     REDIS_URL: str = "redis://localhost:6379/0"
     TMS_RATE_LIMIT: int = 25
     TMS_MAX_RETRIES: int = 3

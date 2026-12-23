@@ -202,6 +202,10 @@ def build_graph(classifier=classify_intent):
 
                 "language": result.decision.language,
 
+                "model_day": result.decision.delivery_day,
+
+                "model_slot": result.decision.delivery_slot,
+
                 "classification_source": result.source
             }
 

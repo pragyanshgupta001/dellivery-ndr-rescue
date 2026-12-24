@@ -48,6 +48,20 @@ class IntentDecision(BaseModel):
 
     language: Language
 
+    delivery_day: Literal[
+        "today",
+        "tomorrow",
+        "day_after_tomorrow",
+        "unknown"
+    ] = "unknown"
+
+    delivery_slot: Literal[
+        "morning",
+        "afternoon",
+        "evening",
+        "unknown"
+    ] = "unknown"
+
 
 @dataclass(frozen=True)
 class ClassificationResult:
@@ -78,3 +92,7 @@ class AgentState(TypedDict, total=False):
     intent: Intent
 
     classification_source: str
+
+    model_day: str
+
+    model_slot: str

@@ -40,6 +40,21 @@ class Settings(BaseSettings):
     ENABLE_EVAL_ROUTES: bool = False
     EVAL_KEY_ENCRYPTION_KEY: SecretStr = SecretStr("")
 
+    # Background worker
+    WORKER_ENABLED: bool = False
+
+    WORKER_POLL_SECONDS: int = 300
+    WORKER_TICK_SECONDS: int = 30
+
+    WORKER_CONTACT_BATCH_SIZE: int = 5
+    WORKER_JOB_BATCH_SIZE: int = 20
+
+    WORKER_REMINDER_MINUTES: int = 60
+    WORKER_HANDOFF_MINUTES: int = 60
+
+    WORKER_AUTO_RECOVER: bool = False
+    WORKER_RECOVERY_MAX_ATTEMPTS: int = 3
+
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8",

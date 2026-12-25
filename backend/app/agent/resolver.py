@@ -713,6 +713,10 @@ class ConversationResolver:
 
         state.proposal_version += 1
 
+        state.execution_notice_sent = False
+
+        state.execution_completed = False
+
         state.draft = {}
 
         state.active_action = ActionType.OPT_OUT
@@ -826,6 +830,10 @@ def create_proposal(
     )
 
     state.proposal_version += 1
+
+    state.execution_notice_sent = False
+
+    state.execution_completed = False
 
     state.proposal = ActionProposal(
         version=state.proposal_version,

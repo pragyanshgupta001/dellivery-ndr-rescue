@@ -244,3 +244,56 @@ def localized_slot(
     ]
 
     return SLOT_LABELS[slot][index]
+
+REPLIES.update({
+
+    "success_reattempt": (
+        "Your delivery reattempt request for {date}, {slot} slot has been accepted. Thank you!",
+
+        "{date} को {slot} में दोबारा डिलीवरी का आपका अनुरोध स्वीकार कर लिया गया है। धन्यवाद!",
+
+        "{date} ko {slot} slot mein delivery ki aapki request accept ho gayi hai. Dhanyavaad!",
+
+        "{date}, {slot} நேரத்தில் மீண்டும் டெலிவரி செய்வதற்கான உங்கள் கோரிக்கை ஏற்கப்பட்டது. நன்றி!"
+    ),
+
+    "success_address": (
+        "Your delivery address has been updated successfully. Thank you!",
+
+        "आपका डिलीवरी पता सफलतापूर्वक अपडेट हो गया है। धन्यवाद!",
+
+        "Aapka delivery address successfully update ho gaya hai. Dhanyavaad!",
+
+        "உங்கள் டெலிவரி முகவரி வெற்றிகரமாக புதுப்பிக்கப்பட்டது. நன்றி!"
+    ),
+
+    "success_prepaid": (
+        "Your request to switch to prepaid payment has been accepted. This is not confirmation of payment.",
+
+        "ऑनलाइन भुगतान में बदलने का आपका अनुरोध स्वीकार कर लिया गया है। यह भुगतान की पुष्टि नहीं है।",
+
+        "Prepaid payment mein switch karne ki request accept ho gayi hai. Yeh payment confirmation nahi hai.",
+
+        "முன்பண முறைக்கு மாற்றும் உங்கள் கோரிக்கை ஏற்கப்பட்டது. இது பணம் செலுத்தியதற்கான உறுதிப்படுத்தல் அல்ல."
+    ),
+
+    "success_rto": (
+        "Your request to return the shipment to the sender has been accepted. Thank you.",
+
+        "शिपमेंट को भेजने वाले के पास वापस करने का आपका अनुरोध स्वीकार हो गया है। धन्यवाद।",
+
+        "Shipment ko sender ke paas return karne ki aapki request accept ho gayi hai. Dhanyavaad.",
+
+        "பார்சலை அனுப்புநரிடம் திருப்பி அனுப்பும் உங்கள் கோரிக்கை ஏற்கப்பட்டது. நன்றி."
+    ),
+
+    "execution_pending": (
+        "Your request has been recorded, but I could not confirm the update yet. Our support team will need to check it.",
+
+        "आपका अनुरोध दर्ज हो गया है, लेकिन अपडेट की पुष्टि अभी नहीं हो सकी है। हमारी सहायता टीम इसकी जाँच करेगी।",
+
+        "Aapki request record ho gayi hai, lekin update abhi confirm nahi ho paya. Support team ko ise check karna hoga.",
+
+        "உங்கள் கோரிக்கை பதிவு செய்யப்பட்டுள்ளது. ஆனால் புதுப்பிப்பை இன்னும் உறுதிப்படுத்த முடியவில்லை. உதவிக் குழு இதைச் சரிபார்க்க வேண்டும்."
+    )
+})

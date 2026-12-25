@@ -8,6 +8,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import settings
 from app.database.postgres import database_lifespan
 
+from app.api.routes.evaluation import (
+    router as evaluation_router
+)
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -16,6 +19,11 @@ app = FastAPI(
     lifespan=database_lifespan
 )
 
+if settings.ENABLE_EVAL_ROUTES:
+
+    app.include_router(
+        evaluation_router
+    )
 
 app.add_middleware(
     CORSMiddleware,

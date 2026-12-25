@@ -1,0 +1,487 @@
+import os
+
+from uuid import uuid4
+from datetime import datetime, timedelta, timezone
+
+import pytest
+import pytest_asyncio
+
+from sqlalchemy import select
+from sqlalchemy.engine import make_url
+
+from sqlalchemy.ext.asyncio import (
+    create_async_engine,
+    async_sessionmaker
+)
+
+from app.core.config import settings
+
+from app.database.base import Base
+
+from app.database.models import (
+    Conversation,
+    Message,
+    NdrEvent,
+    ScheduledJob
+)
+
+from app.repositories.ndr_repository import (
+    get_or_create_tenant,
+    import_ndr_event
+)
+
+from app.schemas.ndr import NdrRecord
+
+from app.services.background_service import (
+    BackgroundService,
+    utc_now
+)
+
+
+class FakeTMS:
+
+    def __init__(
+        self,
+        api_key
+    ):
+
+        self.api_key = api_key
+
+    async def get_shipment(
+        self,
+        awb
+    ):
+
+        return {
+            "awb": awb,
+            "status": "NDR",
+            "opted_out": False
+        }
+
+    async def check_pincode(
+        self,
+        pincode
+    ):
+
+        return {
+            "pincode": pincode,
+            "valid": True,
+            "serviceable": True
+        }
+
+
+@pytest_asyncio.fixture
+async def worker_context(
+    monkeypatch
+):
+
+    database_url = os.getenv(
+        "TEST_DATABASE_URL"
+    )
+
+    if not database_url:
+
+        pytest.skip(
+            "Test database URL not configured"
+        )
+
+    test_url = make_url(database_url)
+
+    main_url = make_url(
+        settings.DATABASE_URL.get_secret_value()
+    )
+
+    assert test_url.database.endswith("_test")
+    assert test_url.database != main_url.database
+
+    engine = create_async_engine(
+        database_url,
+        hide_parameters=True
+    )
+
+    try:
+
+        async with engine.begin() as connection:
+
+            await connection.run_sync(
+                Base.metadata.create_all
+            )
+
+        session_factory = async_sessionmaker(
+            engine,
+            expire_on_commit=False
+        )
+
+        monkeypatch.setattr(
+            settings,
+            "WORKER_REMINDER_MINUTES",
+            1
+        )
+
+        monkeypatch.setattr(
+            settings,
+            "WORKER_HANDOFF_MINUTES",
+            1
+        )
+
+        monkeypatch.setattr(
+            settings,
+            "WORKER_AUTO_RECOVER",
+            True
+        )
+
+        suffix = uuid4().hex[:10]
+
+        api_key = f"test_worker_{suffix}"
+
+        record = NdrRecord.model_validate({
+            "ndr_id": f"NDRTEST{suffix}",
+            "awb": f"DLVTEST{suffix}",
+            "brand": "Test Brand",
+            "reason_code": "CUSTOMER_NOT_REACHABLE",
+            "courier_remark": "Customer unavailable",
+            "attempt_no": 1,
+            "attempted_at": datetime.now(
+                timezone.utc
+            ).isoformat(),
+            "payment_mode": "COD",
+            "cod_amount": 499,
+            "customer": {
+                "name": "Test Customer",
+                "phone": "9000000000",
+                "preferred_language": "en"
+            },
+            "address": {
+                "line1": "Test Address",
+                "city": "Delhi",
+                "pincode": "110001"
+            },
+            "items": [
+                {
+                    "sku": "TESTSKU",
+                    "name": "Test Product",
+                    "qty": 1
+                }
+            ]
+        })
+
+        async with (
+            session_factory.begin()
+            as session
+        ):
+
+            tenant_id = await get_or_create_tenant(
+                session=session,
+                api_key=api_key,
+                name="Worker Test"
+            )
+
+            await import_ndr_event(
+                session=session,
+                tenant_id=tenant_id,
+                record=record,
+                customer_hash_secret="test-secret"
+            )
+
+            ndr = (
+                await session.execute(
+                    select(NdrEvent).where(
+                        NdrEvent.tenant_id
+                        == tenant_id,
+                        NdrEvent.ndr_id
+                        == record.ndr_id
+                    )
+                )
+            ).scalar_one()
+
+            ndr_event_id = ndr.id
+
+        worker = BackgroundService(
+            session_factory=session_factory,
+            tms_client=FakeTMS(api_key),
+            tenant_id=tenant_id,
+            customer_hash_secret="test-secret"
+        )
+
+        yield (
+            worker,
+            session_factory,
+            ndr_event_id
+        )
+
+    finally:
+
+        await engine.dispose()
+
+
+async def get_conversation(
+    session_factory,
+    ndr_event_id
+):
+
+    async with session_factory() as session:
+
+        return (
+            await session.execute(
+                select(Conversation).where(
+                    Conversation.ndr_event_id
+                    == ndr_event_id
+                )
+            )
+        ).scalar_one()
+
+@pytest.mark.asyncio
+async def test_reminder_and_handoff(
+    worker_context
+):
+
+    worker, factory, ndr_id = worker_context
+
+    assert (
+        await worker.activate_pending_ndrs()
+    ) == 1
+
+    # Activating the same NDR again
+    # must not create another conversation.
+    assert (
+        await worker.activate_pending_ndrs()
+    ) == 0
+
+    conversation = await get_conversation(
+        factory,
+        ndr_id
+    )
+
+    conversation_id = conversation.id
+
+    now = utc_now() + timedelta(
+        minutes=2
+    )
+
+    # Simulate the reminder becoming due.
+    await worker.seed_jobs(now)
+
+    await worker.process_due_jobs(now)
+
+    # Try processing again.
+    await worker.seed_jobs(now)
+
+    await worker.process_due_jobs(now)
+
+    async with factory() as session:
+
+        conversation = await session.get(
+            Conversation,
+            conversation_id
+        )
+
+        messages = (
+            await session.execute(
+                select(Message)
+                .where(
+                    Message.conversation_id
+                    == conversation_id
+                )
+            )
+        ).scalars().all()
+
+        assert conversation.reminder_sent is True
+
+        # One opening message and one reminder.
+        assert len(messages) == 2
+
+    # Simulate another two minutes without reply.
+    await worker.process_due_jobs(
+        now + timedelta(minutes=2)
+    )
+
+    async with factory() as session:
+
+        conversation = await session.get(
+            Conversation,
+            conversation_id
+        )
+
+        assert conversation.status == "HANDOFF"
+
+        assert conversation.human_takeover is True
+
+        assert conversation.resolved_at is None
+
+@pytest.mark.asyncio
+async def test_customer_reply_cancels_reminder(
+    worker_context
+):
+
+    worker, factory, ndr_id = worker_context
+
+    await worker.activate_pending_ndrs()
+
+    conversation = await get_conversation(
+        factory,
+        ndr_id
+    )
+
+    conversation_id = conversation.id
+
+    now = utc_now() + timedelta(
+        minutes=2
+    )
+
+    await worker.seed_jobs(now)
+
+    # Simulate a persisted incoming customer message.
+    async with factory.begin() as session:
+
+        session.add(
+            Message(
+                conversation_id=conversation_id,
+                sender="CUSTOMER",
+                text="Hello",
+                masked_text="Hello",
+                language="en"
+            )
+        )
+
+    await worker.process_due_jobs(now)
+
+    async with factory() as session:
+
+        conversation = await session.get(
+            Conversation,
+            conversation_id
+        )
+
+        reminder_job = (
+            await session.execute(
+                select(ScheduledJob)
+                .where(
+                    ScheduledJob.conversation_id
+                    == conversation_id,
+                    ScheduledJob.job_type
+                    == "REMINDER"
+                )
+            )
+        ).scalar_one()
+
+        assert reminder_job.status == "CANCELLED"
+
+        assert conversation.reminder_sent is False
+
+@pytest.mark.asyncio
+async def test_pending_action_recovery(
+    worker_context,
+    monkeypatch
+):
+
+    worker, factory, ndr_id = worker_context
+
+    await worker.activate_pending_ndrs()
+
+    conversation = await get_conversation(
+        factory,
+        ndr_id
+    )
+
+    conversation_id = conversation.id
+
+    # Simulate a confirmed action whose
+    # TMS response was previously lost.
+    async with factory.begin() as session:
+
+        conversation = await session.get(
+            Conversation,
+            conversation_id
+        )
+
+        conversation.status = "ACTION_PENDING"
+
+        conversation.proposal_version = 1
+
+        conversation.agent_state = {
+            **conversation.agent_state,
+            "stage": "CONFIRMED",
+            "proposal_version": 1,
+            "proposal": {
+                "version": 1,
+                "action_type": "REATTEMPT",
+                "payload": {}
+            },
+            "execution_completed": False
+        }
+
+    calls = []
+
+    async def fake_resume_pending(cid):
+
+        calls.append(cid)
+
+        # First recovery attempt remains uncertain.
+        if len(calls) == 1:
+
+            return
+
+        # Second recovery attempt succeeds.
+        async with factory.begin() as session:
+
+            conversation = await session.get(
+                Conversation,
+                cid
+            )
+
+            conversation.agent_state = {
+                **conversation.agent_state,
+                "stage": "CLOSED",
+                "execution_completed": True
+            }
+
+            conversation.status = "RESOLVED"
+
+    monkeypatch.setattr(
+        worker.conversations,
+        "resume_pending",
+        fake_resume_pending
+    )
+
+    now = utc_now()
+
+    await worker.seed_jobs(now)
+
+    await worker.process_due_jobs(now)
+
+    assert len(calls) == 1
+
+    later = now + timedelta(
+        minutes=5
+    )
+
+    await worker.process_due_jobs(later)
+
+    assert len(calls) == 2
+
+    # Completed jobs must not be retried again.
+    await worker.seed_jobs(later)
+
+    await worker.process_due_jobs(
+        later + timedelta(minutes=5)
+    )
+
+    assert len(calls) == 2
+
+    async with factory() as session:
+
+        job = (
+            await session.execute(
+                select(ScheduledJob)
+                .where(
+                    ScheduledJob.conversation_id
+                    == conversation_id,
+                    ScheduledJob.job_type
+                    == "RECOVER_ACTION:1"
+                )
+            )
+        ).scalar_one()
+
+        assert job.status == "DONE"
+
+        assert job.attempts == 2

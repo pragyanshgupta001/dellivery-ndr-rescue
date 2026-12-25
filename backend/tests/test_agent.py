@@ -186,8 +186,11 @@ async def test_intent_classification():
 
 @pytest.mark.asyncio
 async def test_llm_cannot_confirm_action():
+    classifier_called = False
 
     async def fake_classifier(state):
+        nonlocal classifier_called
+        classifier_called = True
 
         return "CONFIRM"
 
@@ -202,13 +205,48 @@ async def test_llm_cannot_confirm_action():
 
     result = await graph.ainvoke(state)
 
-    assert result["intent"] == "UNKNOWN"
+    assert classifier_called is True
+    assert result["intent"] == "REATTEMPT"
 
 
 @pytest.mark.asyncio
 async def test_llm_failure_fallback():
+    classifier_called = False
 
     async def unavailable_classifier(state):
+        nonlocal classifier_called
+        classifier_called = True
+
+        raise RuntimeError("Provider unavailable")
+
+    graph = build_graph(
+        classifier=unavailable_classifier
+    )
+
+    state = prepare_state(
+        message="Deliver tomorrow",
+        reason_code="CUSTOMER_NOT_REACHABLE"
+    )
+
+    result = await graph.ainvoke(state)
+
+    assert classifier_called is True
+    assert result["intent"] == "REATTEMPT"
+
+    assert (
+        result["classification_source"]
+        == "fallback"
+    )
+
+@pytest.mark.asyncio
+async def test_known_intent_bypasses_unavailable_llm():
+
+    classifier_called = False
+
+    async def unavailable_classifier(state):
+
+        nonlocal classifier_called
+        classifier_called = True
 
         raise RuntimeError("Provider unavailable")
 
@@ -223,9 +261,8 @@ async def test_llm_failure_fallback():
 
     result = await graph.ainvoke(state)
 
+    assert classifier_called is False
+
     assert result["intent"] == "REATTEMPT"
 
-    assert (
-        result["classification_source"]
-        == "fallback"
-    )
+    assert result["classification_source"] == "local"

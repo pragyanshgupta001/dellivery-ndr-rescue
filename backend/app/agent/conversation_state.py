@@ -54,6 +54,10 @@ class ConversationState(BaseModel):
 
     classification_source: str | None = None
 
+    execution_notice_sent: bool = False
+
+    execution_completed: bool = False
+
 
 class TurnResult(BaseModel):
 

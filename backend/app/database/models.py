@@ -24,6 +24,8 @@ from sqlalchemy.orm import (
 
 from app.database.base import Base
 
+from uuid import UUID as PythonUUID
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 class Tenant(Base):
 
@@ -568,4 +570,22 @@ class BrandConfig(Base):
             "hinglish",
             "ta"
         ]
+    )
+
+class EvalCredential(Base):
+
+    __tablename__ = "eval_credentials"
+
+    conversation_id: Mapped[PythonUUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "conversations.id",
+            ondelete="CASCADE"
+        ),
+        primary_key=True
+    )
+
+    encrypted_api_key: Mapped[str] = mapped_column(
+        Text,
+        nullable=False
     )

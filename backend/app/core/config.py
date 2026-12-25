@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     TMS_MAX_RETRIES: int = 3
 
     ENABLE_EVAL_ROUTES: bool = False
+    EVAL_KEY_ENCRYPTION_KEY: SecretStr = SecretStr("")
 
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",

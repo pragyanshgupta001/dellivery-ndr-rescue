@@ -26,9 +26,21 @@ export default function LoginPage() {
 
   const navigate = useNavigate();
   const location = useLocation();
+  const from = location.state?.from;
+  const destination =
+    typeof from === "string" &&
+    (
+      from === "/ops" ||
+      (
+        from.startsWith("/ops/") &&
+        !from.startsWith("/ops/login")
+      )
+    )
+      ? from
+      : "/ops";
 
   if (isAuthenticated) {
-    return <Navigate to="/ops" replace />;
+    return <Navigate to={destination} replace />;
   }
 
   async function handleSubmit(event) {
@@ -43,13 +55,6 @@ export default function LoginPage() {
       await login(accessToken);
 
       setAccessToken("");
-
-      const from = location.state?.from;
-
-      const destination =
-        from === "/ops/ndrs"
-          ? from
-          : "/ops";
 
       navigate(destination, {
         replace: true,

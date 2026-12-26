@@ -11,6 +11,8 @@ import OpsLayout from "./layouts/OpsLayout";
 import LoginPage from "./pages/LoginPage";
 import OverviewPage from "./pages/OverviewPage";
 import NdrQueuePage from "./pages/NdrQueuePage";
+import ConversationPage from "./pages/ConversationPage";
+import ShipmentTimelinePage from "./pages/ShipmentTimelinePage";
 
 export default function App() {
   return (
@@ -40,6 +42,16 @@ export default function App() {
           <Route
             path="ndrs"
             element={<NdrQueuePage />}
+          />
+
+          <Route
+            path="conversations/:id"
+            element={<ConversationPage />}
+          />
+
+          <Route
+            path="shipments/:id/timeline"
+            element={<ShipmentTimelinePage />}
           />
         </Route>
       </Route>

@@ -203,7 +203,12 @@ export default function OverviewPage() {
                 </div>
 
                 <div className="attention-label">
-                  <strong>Pending TMS actions</strong>
+                  <Link
+                    className="attention-link"
+                    to="/ops/ndrs?status=ACTION_PENDING"
+                    >
+                    Pending TMS actions
+                    </Link>
 
                   <span>
                     Awaiting confirmed outcome
@@ -221,7 +226,12 @@ export default function OverviewPage() {
                 </div>
 
                 <div className="attention-label">
-                  <strong>Human takeover</strong>
+                  <Link
+                    className="attention-link"
+                    to="/ops/ndrs?status=HANDOFF"
+                    >
+                    Human takeover
+                    </Link>
                   <span>Requires operator supervision</span>
                 </div>
 

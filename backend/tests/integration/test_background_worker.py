@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from uuid import uuid4
 from datetime import datetime, timedelta, timezone
@@ -22,7 +23,9 @@ from app.database.models import (
     Conversation,
     Message,
     NdrEvent,
-    ScheduledJob
+    ScheduledJob,
+    Shipment,
+    TimelineEvent
 )
 
 from app.repositories.ndr_repository import (
@@ -34,7 +37,8 @@ from app.schemas.ndr import NdrRecord
 
 from app.services.background_service import (
     BackgroundService,
-    utc_now
+    utc_now,
+    reminder_text
 )
 
 from app.services.ops_service import (
@@ -44,6 +48,8 @@ from app.services.ops_service import (
 )
 
 from app.database.models import TmsAction
+from app.agent.templates import get_opening_message
+from evaluation.dataset import load_dataset
 
 class FakeTMS:
 
@@ -79,8 +85,10 @@ class FakeTMS:
 
 @pytest_asyncio.fixture
 async def worker_context(
-    monkeypatch
+    monkeypatch, request
 ):
+
+    case = getattr(request, "param", None)
 
     database_url = os.getenv(
         "TEST_DATABASE_URL"
@@ -144,8 +152,8 @@ async def worker_context(
         record = NdrRecord.model_validate({
             "ndr_id": f"NDRTEST{suffix}",
             "awb": f"DLVTEST{suffix}",
-            "brand": "Test Brand",
-            "reason_code": "CUSTOMER_NOT_REACHABLE",
+            "brand": case.brand if case else "Test Brand",
+            "reason_code": case.reason_code if case else "CUSTOMER_NOT_REACHABLE",
             "courier_remark": "Customer unavailable",
             "attempt_no": 1,
             "attempted_at": datetime.now(
@@ -156,11 +164,11 @@ async def worker_context(
             "customer": {
                 "name": "Test Customer",
                 "phone": "9000000000",
-                "preferred_language": "en"
+                "preferred_language": case.language if case else "en"
             },
             "address": {
                 "line1": "Test Address",
-                "city": "Delhi",
+                "city": case.city if case else "Delhi",
                 "pincode": "110001"
             },
             "items": [
@@ -210,6 +218,7 @@ async def worker_context(
             customer_hash_secret="test-secret"
         )
 
+        # The dataset test reads metadata only; no gold outcome is passed to the worker.
         yield (
             worker,
             session_factory,
@@ -823,3 +832,173 @@ async def test_ops_counts_confirmed_recovery(
     assert metrics[
         "median_resolution_minutes"
     ] == 15.0
+
+
+def _no_reply_cases():
+    dataset = Path(__file__).resolve().parents[3] / "data" / "private" / "sample_conversations.jsonl"
+    if not dataset.is_file():
+        return [
+            pytest.param(
+                None,
+                marks=pytest.mark.skip(reason="Private pilot dataset not available"),
+                id="dataset_missing",
+            )
+        ]
+
+    cases = [
+        case for case in load_dataset(dataset)
+        if case.gold["action"] == "no_reply"
+    ]
+    if len(cases) != 21:
+        raise ValueError("Expected 21 no-reply cases in the pilot dataset")
+
+    return [
+        pytest.param(case, id=case.conversation_id)
+        for case in cases
+    ]
+
+
+async def _no_reply_snapshot(factory, conversation_id, ndr_id):
+    async with factory() as session:
+        conversation = await session.get(Conversation, conversation_id)
+        ndr = await session.get(NdrEvent, ndr_id)
+        shipment = await session.get(Shipment, ndr.shipment_id)
+
+        messages = (
+            await session.execute(
+                select(Message).where(
+                    Message.conversation_id == conversation_id
+                ).order_by(Message.created_at, Message.id)
+            )
+        ).scalars().all()
+
+        jobs = (
+            await session.execute(
+                select(ScheduledJob).where(
+                    ScheduledJob.conversation_id == conversation_id
+                )
+            )
+        ).scalars().all()
+
+        events = (
+            await session.execute(
+                select(TimelineEvent.event_type).where(
+                    TimelineEvent.shipment_id == shipment.id
+                )
+            )
+        ).scalars().all()
+
+        actions = (
+            await session.execute(
+                select(TmsAction.id).where(
+                    TmsAction.conversation_id == conversation_id
+                )
+            )
+        ).scalars().all()
+
+        return {
+            "status": conversation.status,
+            "stage": conversation.agent_state.get("stage"),
+            "language": conversation.language,
+            "reminder_sent": conversation.reminder_sent,
+            "human_takeover": conversation.human_takeover,
+            "resolved_at": conversation.resolved_at,
+            "ndr_status": ndr.status,
+            "shipment_status": shipment.status,
+            "messages": [(m.sender, m.language, m.text) for m in messages],
+            "jobs": {j.job_type: (j.status, j.attempts) for j in jobs},
+            "job_count": len(jobs),
+            "events": list(events),
+            "action_count": len(actions),
+        }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("worker_context", _no_reply_cases(), indirect=True)
+async def test_dataset_no_reply(worker_context, monkeypatch, request):
+    """Run the real scheduler/DB workflow for each silent customer."""
+    worker, factory, ndr_id = worker_context
+    case = request.node.callspec.params["worker_context"]
+
+    # Use the pilot policy, but advance the scheduler clock rather than sleep.
+    monkeypatch.setattr(settings, "WORKER_REMINDER_MINUTES", 60)
+    monkeypatch.setattr(settings, "WORKER_HANDOFF_MINUTES", 60)
+    monkeypatch.setattr(settings, "WORKER_AUTO_RECOVER", False)
+    monkeypatch.setattr(settings, "WORKER_CONTACT_BATCH_SIZE", 5)
+    monkeypatch.setattr(settings, "WORKER_JOB_BATCH_SIZE", 20)
+
+    assert await worker.activate_pending_ndrs() == 1
+    assert await worker.activate_pending_ndrs() == 0
+    conversation = await get_conversation(factory, ndr_id)
+    cid = conversation.id
+
+    async with factory() as session:
+        ndr = await session.get(NdrEvent, ndr_id)
+        shipment = await session.get(Shipment, ndr.shipment_id)
+        language = shipment.preferred_language
+        reason_code = ndr.reason_code
+
+    contacted = conversation.contacted_at
+    assert contacted is not None
+    assert language == case.language
+    assert reason_code == case.reason_code
+    assert conversation.language == language
+    due = contacted + timedelta(minutes=60)
+    handoff_due = due + timedelta(minutes=60)
+
+    # No early reminder.
+    await worker.seed_jobs(contacted)
+    await worker.process_due_jobs(due - timedelta(seconds=1))
+    initial = await _no_reply_snapshot(factory, cid, ndr_id)
+    assert initial["status"] == "ACTIVE"
+    assert initial["reminder_sent"] is False
+    assert initial["messages"] == [
+        ("AGENT", language, get_opening_message(reason_code, language))
+    ]
+    assert initial["jobs"] == {"REMINDER": ("PENDING", 0)}
+
+    # Exactly one reminder, idempotent across repeated worker ticks.
+    for _ in range(2):
+        await worker.seed_jobs(due)
+        await worker.process_due_jobs(due)
+    reminded = await _no_reply_snapshot(factory, cid, ndr_id)
+    assert reminded["status"] == "ACTIVE"
+    assert reminded["reminder_sent"] is True
+    assert reminded["messages"] == [
+        *initial["messages"],
+        ("AGENT", language, reminder_text(language)),
+    ]
+    assert reminded["jobs"] == {
+        "REMINDER": ("DONE", 1),
+        "NO_REPLY_HANDOFF": ("PENDING", 0),
+    }
+    assert reminded["events"].count("REMINDER_SENT") == 1
+
+    await worker.process_due_jobs(handoff_due - timedelta(seconds=1))
+    before = await _no_reply_snapshot(factory, cid, ndr_id)
+    assert before["status"] == "ACTIVE"
+    assert before["messages"] == reminded["messages"]
+
+    # Handoff, then verify repeated ticks never send further messages.
+    await worker.process_due_jobs(handoff_due)
+    for tick in (handoff_due, handoff_due + timedelta(days=1)):
+        await worker.seed_jobs(tick)
+        await worker.process_due_jobs(tick)
+    final = await _no_reply_snapshot(factory, cid, ndr_id)
+
+    assert final["status"] == "HANDOFF"
+    assert final["stage"] == "HANDOFF"
+    assert final["human_takeover"] is True
+    assert final["resolved_at"] is None
+    assert final["reminder_sent"] is True
+    assert final["messages"] == reminded["messages"]
+    assert final["jobs"] == {
+        "REMINDER": ("DONE", 1),
+        "NO_REPLY_HANDOFF": ("DONE", 1),
+    }
+    assert final["job_count"] == 2
+    assert final["events"].count("REMINDER_SENT") == 1
+    assert final["events"].count("NO_REPLY_ESCALATED") == 1
+    assert final["action_count"] == 0
+    assert final["ndr_status"] == "OPEN"
+    assert final["shipment_status"] == "NDR"

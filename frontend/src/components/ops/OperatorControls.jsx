@@ -3,6 +3,8 @@ import {
   useState,
 } from "react";
 
+import { Link } from "react-router-dom";
+
 import {
   Headset,
   Bot,
@@ -11,6 +13,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  ExternalLink,
 } from "lucide-react";
 
 import { opsApi } from "../../api/ops";
@@ -444,15 +447,27 @@ export default function OperatorControls({
               </p>
             )}
 
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                setSession(null);
-                setCopyStatus("");
-              }}
-            >
-              Hide session
-            </button>
+            <div className="customer-session-actions">
+                <Link
+                    to={`/chat/${id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                >
+                    <ExternalLink size={17} />
+                    Open customer chat
+                </Link>
+
+                <button
+                    className="btn btn-secondary"
+                    onClick={() => {
+                    setSession(null);
+                    setCopyStatus("");
+                    }}
+                >
+                    Hide session
+                </button>
+            </div>
           </div>
         )}
       </section>

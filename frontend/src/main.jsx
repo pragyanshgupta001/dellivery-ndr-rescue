@@ -16,6 +16,7 @@ import App from "./App";
 
 import "./index.css";
 import "./styles/ops.css";
+import "./styles/chat.css";
 
 ReactDOM.createRoot(
   document.getElementById("root")

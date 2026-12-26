@@ -37,6 +37,13 @@ from app.services.background_service import (
     utc_now
 )
 
+from app.services.ops_service import (
+    OpsService,
+    OpsNotFoundError,
+    OpsConflictError
+)
+
+from app.database.models import TmsAction
 
 class FakeTMS:
 
@@ -485,3 +492,334 @@ async def test_pending_action_recovery(
         assert job.status == "DONE"
 
         assert job.attempts == 2
+
+@pytest.mark.asyncio
+async def test_ops_metrics_and_filters(
+    worker_context
+):
+
+    worker, factory, ndr_id = worker_context
+
+    service = OpsService(
+        session_factory=factory,
+        tenant_id=worker.tenant_id,
+        conversation_service=worker.conversations
+    )
+
+    # NDR exists, but customer has not yet
+    # been contacted.
+    metrics = await service.get_metrics()
+
+    assert metrics["total_ndrs"] == 1
+
+    assert metrics["contacted"] == 0
+
+    result = await service.list_ndrs(
+        status="UNCONTACTED"
+    )
+
+    assert result["total"] == 1
+
+    await worker.activate_pending_ndrs()
+
+    metrics = await service.get_metrics()
+
+    assert metrics["contacted"] == 1
+
+    assert metrics["resolved"] == 0
+
+    assert metrics["rescued"] == 0
+
+    result = await service.list_ndrs(
+        status="ACTIVE"
+    )
+
+    assert result["total"] == 1
+
+    assert result["items"][0][
+        "conversation_id"
+    ] is not None
+
+@pytest.mark.asyncio
+async def test_ops_human_takeover(
+    worker_context
+):
+
+    worker, factory, ndr_id = worker_context
+
+    await worker.activate_pending_ndrs()
+
+    conversation = await get_conversation(
+        factory,
+        ndr_id
+    )
+
+    conversation_id = conversation.id
+
+    service = OpsService(
+        session_factory=factory,
+        tenant_id=worker.tenant_id,
+        conversation_service=worker.conversations
+    )
+
+    result = await service.takeover(
+        conversation_id
+    )
+
+    assert result[
+        "human_takeover"
+    ] is True
+
+    assert result["status"] == "HANDOFF"
+
+    message = await service.send_human_message(
+        conversation_id,
+        "Hello, how can I help you?"
+    )
+
+    assert message["sender"] == "HUMAN"
+
+    # Customer messages should be persisted,
+    # but the AI must not respond during takeover.
+    result = await service.send_customer_message(
+        conversation_id,
+        "Hello"
+    )
+
+    assert result.messages == []
+
+    chat = await service.get_chat(
+        conversation_id
+    )
+
+    assert len(chat["messages"]) == 3
+
+    assert chat["messages"][-1][
+        "sender"
+    ] == "CUSTOMER"
+
+    result = await service.release(
+        conversation_id
+    )
+
+    assert result[
+        "human_takeover"
+    ] is False
+
+    assert result["status"] == "ACTIVE"
+
+    with pytest.raises(
+        OpsConflictError
+    ):
+
+        await service.send_human_message(
+            conversation_id,
+            "Another operator message"
+        )
+
+@pytest.mark.asyncio
+async def test_ops_tenant_isolation(
+    worker_context
+):
+
+    worker, factory, ndr_id = worker_context
+
+    await worker.activate_pending_ndrs()
+
+    conversation = await get_conversation(
+        factory,
+        ndr_id
+    )
+
+    service = OpsService(
+        session_factory=factory,
+        tenant_id=uuid4(),
+        conversation_service=worker.conversations
+    )
+
+    with pytest.raises(
+        OpsNotFoundError
+    ):
+
+        await service.get_conversation(
+            conversation.id
+        )
+
+    with pytest.raises(
+        OpsNotFoundError
+    ):
+
+        await service.takeover(
+            conversation.id
+        )
+
+    result = await service.list_ndrs()
+
+    assert result["total"] == 0
+
+@pytest.mark.asyncio
+async def test_ops_cannot_contact_opted_out_customer(
+    worker_context
+):
+
+    worker, factory, ndr_id = worker_context
+
+    await worker.activate_pending_ndrs()
+
+    conversation = await get_conversation(
+        factory,
+        ndr_id
+    )
+
+    conversation_id = conversation.id
+
+    service = OpsService(
+        session_factory=factory,
+        tenant_id=worker.tenant_id,
+        conversation_service=worker.conversations
+    )
+
+    await service.takeover(
+        conversation_id
+    )
+
+    # Simulate a customer whose opt-out
+    # has already been persisted.
+    async with factory.begin() as session:
+
+        conversation = await session.get(
+            Conversation,
+            conversation_id
+        )
+
+        conversation.opted_out = True
+
+    with pytest.raises(
+        OpsConflictError
+    ):
+
+        await service.send_human_message(
+            conversation_id,
+            "Hello"
+        )
+
+    with pytest.raises(
+        OpsConflictError
+    ):
+
+        await service.release(
+            conversation_id
+        )
+
+@pytest.mark.asyncio
+async def test_ops_counts_confirmed_recovery(
+    worker_context
+):
+
+    worker, factory, ndr_id = worker_context
+
+    await worker.activate_pending_ndrs()
+
+    conversation = await get_conversation(
+        factory,
+        ndr_id
+    )
+
+    conversation_id = conversation.id
+
+    service = OpsService(
+        session_factory=factory,
+        tenant_id=worker.tenant_id,
+        conversation_service=worker.conversations
+    )
+
+    async with factory.begin() as session:
+
+        conversation = await session.get(
+            Conversation,
+            conversation_id
+        )
+
+        conversation.status = "ACTION_PENDING"
+
+        conversation.proposal_version = 1
+
+        action = TmsAction(
+            conversation_id=conversation.id,
+            proposal_version=1,
+
+            action_type="REATTEMPT",
+
+            idempotency_key=uuid4().hex * 2,
+            payload_hash="a" * 64,
+
+            payload={},
+
+            status="UNKNOWN",
+            attempts=1
+        )
+
+        session.add(action)
+
+        await session.flush()
+
+        action_id = action.id
+
+    # Unknown actions must not be counted
+    # as rescued shipments.
+    metrics = await service.get_metrics()
+
+    assert metrics["rescued"] == 0
+
+    assert metrics["pending_actions"] == 1
+
+    # Pending confirmed actions cannot be
+    # discarded during ordinary human takeover.
+    with pytest.raises(
+        OpsConflictError
+    ):
+
+        await service.takeover(
+            conversation_id
+        )
+
+    async with factory.begin() as session:
+
+        conversation = await session.get(
+            Conversation,
+            conversation_id
+        )
+
+        action = await session.get(
+            TmsAction,
+            action_id
+        )
+
+        action.status = "SUCCEEDED"
+
+        action.completed_at = utc_now()
+
+        conversation.status = "RESOLVED"
+
+        conversation.resolved_at = (
+            conversation.contacted_at
+            + timedelta(minutes=15)
+        )
+
+    metrics = await service.get_metrics()
+
+    assert metrics["rescued"] == 1
+
+    assert metrics["resolved"] == 1
+
+    assert metrics["rescued_pct"] == 100.0
+
+    assert metrics["pending_actions"] == 0
+
+    assert metrics[
+        "average_resolution_minutes"
+    ] == 15.0
+
+    assert metrics[
+        "median_resolution_minutes"
+    ] == 15.0

@@ -1,46 +1,55 @@
-import { useEffect, useState } from "react";
-import api from "./services/api";
-import "./App.css";
+import {
+  Routes,
+  Route,
+  Navigate,
+} from "react-router-dom";
 
-function App() {
-  const [status, setStatus] = useState("checking");
-  const [version, setVersion] = useState(null);
+import RequireOps from "./auth/RequireOps";
 
-  useEffect(() => {
-    async function checkBackend() {
-      try {
-        const response = await api.get("/health");
+import OpsLayout from "./layouts/OpsLayout";
 
-        setStatus(response.data.status);
-        setVersion(response.data.version);
-      } catch {
-        setStatus("offline");
-      }
-    }
+import LoginPage from "./pages/LoginPage";
+import OverviewPage from "./pages/OverviewPage";
+import NdrQueuePage from "./pages/NdrQueuePage";
 
-    checkBackend();
-  }, []);
-
+export default function App() {
   return (
-    <main className="container">
-      <h1>Dellivery NDR Rescue</h1>
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <Navigate to="/ops" replace />
+        }
+      />
 
-      <p>AI-powered delivery recovery platform</p>
+      <Route
+        path="/ops/login"
+        element={<LoginPage />}
+      />
 
-      <div className="status-card">
-        <h2>System Status</h2>
+      <Route element={<RequireOps />}>
+        <Route
+          path="/ops"
+          element={<OpsLayout />}
+        >
+          <Route
+            index
+            element={<OverviewPage />}
+          />
 
-        <p>
-          Backend:{" "}
-          <span className={status}>
-            {status}
-          </span>
-        </p>
+          <Route
+            path="ndrs"
+            element={<NdrQueuePage />}
+          />
+        </Route>
+      </Route>
 
-        {version && <p>API Version: {version}</p>}
-      </div>
-    </main>
+      <Route
+        path="*"
+        element={
+          <Navigate to="/ops" replace />
+        }
+      />
+    </Routes>
   );
 }
-
-export default App;

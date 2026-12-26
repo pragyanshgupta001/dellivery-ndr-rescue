@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     WORKER_AUTO_RECOVER: bool = False
     WORKER_RECOVERY_MAX_ATTEMPTS: int = 3
 
+    # Operations console security
+    OPS_API_TOKEN: SecretStr = SecretStr("")
+
+    # Customer channel security
+    CHAT_TOKEN_SECRET: SecretStr = SecretStr("")
+    CHAT_TOKEN_TTL_SECONDS: int = 28800
+
     model_config = SettingsConfigDict(
         env_file=BACKEND_DIR / ".env",
         env_file_encoding="utf-8",

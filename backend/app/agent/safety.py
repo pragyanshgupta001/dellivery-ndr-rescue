@@ -12,6 +12,7 @@ STOP_PHRASES = {
     "stop messaging me",
     "मुझे मैसेज मत भेजो",
     "message mat karo",
+    "stop bhejna band karo",
     "எனக்கு செய்தி அனுப்ப வேண்டாம்"
 }
 
@@ -52,7 +53,16 @@ ABUSE_PHRASES = {
     "stop wasting my time",
     "bewakoof",
     "बेवकूफ",
-    "முட்டாள்"
+    "முட்டாள்",
+    "idiots",
+    "go to hell",
+    "tum log bekaar",
+    "dimaag mat khao",
+    "pagal ho kya",
+    "तुम लोग बेकार",
+    "परेशान मत करो",
+    "பயனற்றவர்கள்",
+    "தொல்லை செய்யாதீர்கள்"
 }
 
 
@@ -64,7 +74,9 @@ REFUND_PHRASES = {
     "paise wapas",
     "पैसे वापस",
     "தள்ளுபடி",
-    "பணத்தை திரும்ப"
+    "பணத்தை திரும்ப",
+    "छूट",
+    "रिफंड"
 }
 
 
@@ -126,7 +138,9 @@ SIGNAL_PATTERNS = {
         "prepaid", "upi",
         "pay online", "payment link",
         "online payment",
-        "ऑनलाइन पेमेंट", "ஆன்லைன்"
+        "ऑनलाइन पेमेंट", "ஆன்லைன்",
+        "online pay", "ऑनलाइन भुगतान",
+        "ஆன்லைனில்", "செலுத்தலாமா"
     ],
 
     "cash": [
@@ -155,7 +169,9 @@ SIGNAL_PATTERNS = {
 
     "off_topic": [
         "weather", "cricket",
-        "movie", "joke", "politics"
+        "movie", "joke", "politics",
+        "match kaun", "मैच कौन", "மேட்ச் யார்",
+        "good phone", "smartphone", "accha phone"
     ]
 }
 

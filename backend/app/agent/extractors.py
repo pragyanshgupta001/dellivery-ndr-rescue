@@ -17,7 +17,7 @@ from app.agent.local_rules import detect_local_intent
 ADDRESS_LABELS = re.compile(
     r"(?P<pincode>"
     r"\b(?:pincode|pin\s*code|pin)\b"
-    r"|पिन\s*कोड|அஞ்சல்\s*குறியீடு"
+    r"|पिन\s*कोड|அஞ்சல்\s*குறியீடு|பின்கோடு"
     r")"
     r"|(?P<city>\bcity\s*[:=]|शहर\s*[:=])"
     r"|(?P<landmark>"
@@ -29,15 +29,37 @@ ADDRESS_LABELS = re.compile(
 
 ADDRESS_PREFIX = re.compile(
     r"^(?:"
-    r"(?:my\s+)?(?:new\s+|correct\s+)?address"
-    r"(?:\s+is)?"
-    r"|(?:mera\s+)?(?:naya\s+|sahi\s+)?address"
-    r"(?:\s+hai)?"
-    r"|मेरा\s+(?:सही\s+)?पता"
-    r"|என்\s+முகவரி"
-    r")[\s:,-]*",
-    re.IGNORECASE
+    r"(?:the\s+|my\s+)?address\s+(?:is\s+)?(?:wrong|incorrect)"
+    r"[.!;:।]*\s*(?:it\s+is\b)?"
+    r"|(?:house|flat|door)\s+(?:no\.?|number)\s+"
+    r"(?:is\s+|was\s+)?missing[.!;:]*"
+    r"|ghar\s+ka\s+number\s+(?:missing|galat)(?:\s+tha|\s+hai)?"
+    r"|address\s+galat(?:\s+hai)?"
+    r"|पता\s+गलत\s+है|முகவரி\s+தவறு"
+    r"|(?:(?:my|new|correct|full)\s+)*address(?:\s+is)?"
+    r"|(?:mera\s+)?(?:naya\s+|sahi\s+)?address(?:\s+hai)?"
+    r"|मेरा\s+(?:सही\s+)?पता|என்\s+முகவரி"
+    r")[\s:,.!;।-]*",
+    re.IGNORECASE,
 )
+
+SUFFIX_LANDMARK = re.compile(
+    r"(?P<separator>^|[,;])\s*"
+    r"(?P<value>[^,;]+?)\s+"
+    r"(?:ke\s+paas|के\s+पास|அருகில்)"
+    r"(?=\s*[,;]|\s*$)",
+    re.IGNORECASE,
+)
+
+PIN_CORRECTION = re.compile(
+    r"(?:(?:sorry(?:,?\s+it\s+is)?|"
+    r"माफ़\s+कीजिए|माफ\s+कीजिए|மன்னிக்கவும்)"
+    r"[,\s]+)?"
+    r"(?P<pin>[0-9]+)"
+    r"(?:\s+(?:hai|है))?[.!।]?",
+    re.IGNORECASE,
+)
+
 
 DAY_PHRASES = {
 
@@ -303,6 +325,30 @@ def extract_address(
 
             return changes
 
+    # Convert suffix landmarks to prefix form before splitting fields.
+    text = SUFFIX_LANDMARK.sub(
+        lambda match: (
+            match.group("separator")
+            + " landmark "
+            + match.group("value").strip()
+        ),
+        text,
+    )
+
+    # Accept a standalone final pin after a comma, even if invalid.
+    # Leave numeric validation to the resolver.
+    if not re.search(
+        r"\b(?:pincode|pin\s*code|pin)\b"
+        r"|पिन\s*कोड|அஞ்சல்\s*குறியீடு|பின்கோடு",
+        text,
+        re.IGNORECASE,
+    ):
+        text = re.sub(
+            r"([,;])\s*([0-9]{5,6})\s*[.!]?\s*$",
+            r"\1 pincode \2",
+            text,
+        )
+
     matches = list(
         ADDRESS_LABELS.finditer(text)
     )
@@ -378,10 +424,14 @@ def extract_address(
                 )
             )
 
-    line1 = ADDRESS_PREFIX.sub(
-        "",
-        head
-    )
+    # Some messages include two introductions, such as
+    # "House number missing. Full address:".
+    line1 = head.strip()
+    for _ in range(3):
+        cleaned = ADDRESS_PREFIX.sub("", line1)
+        if cleaned == line1:
+            break
+        line1 = cleaned
 
     line1 = clean_address_part(line1)
 

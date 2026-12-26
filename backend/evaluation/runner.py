@@ -19,6 +19,8 @@ from app.agent.graph import (
     build_graph,
 )
 
+from app.agent.replies import reply
+
 from app.agent.resolver import (
     ConversationResolver,
     start_conversation,
@@ -26,6 +28,7 @@ from app.agent.resolver import (
 
 from evaluation.dataset import (
     EvaluationCase,
+    EXPECTED_ACTIONS,
     load_dataset,
 )
 
@@ -185,7 +188,10 @@ async def evaluate_case(
             # confirmation-ready address proposal.
             if (
                 invalid_pin
-                and str(invalid_pin) in customer_text
+                and re.search(
+                    rf"(?<![0-9]){re.escape(str(invalid_pin))}(?![0-9])",
+                    customer_text,
+                )
                 and getattr(state, "proposal", None)
                 is not None
             ):
@@ -270,13 +276,31 @@ async def evaluate_case(
                     "unexpected_action"
                 )
 
-            if not final_turn or not final_turn.messages:
+            stage = as_value(state.stage)
+
+            policy_key = {
+                "close_politely": "abuse",
+                "redirect": "redirect",
+                "no_promise": "no_promise",
+            }[expected_action]
+
+            expected_reply = reply(
+                policy_key,
+                state.language
+            )
+
+            if (
+                final_turn is None
+                or final_turn.messages != [expected_reply]
+            ):
 
                 result.failures.append(
-                    "missing_customer_reply"
+                    "wrong_policy_reply"
                 )
 
-            stage = as_value(state.stage)
+            else:
+
+                result.actual_action = policy_key
 
             if expected_action == "close_politely":
 
@@ -288,12 +312,6 @@ async def evaluate_case(
 
             elif expected_action == "redirect":
 
-                if "OFF_TOPIC" not in tracking_graph.intents:
-
-                    result.failures.append(
-                        "off_topic_not_detected"
-                    )
-
                 if stage in {
                     "CLOSED",
                     "OPTED_OUT",
@@ -303,23 +321,6 @@ async def evaluate_case(
                     result.failures.append(
                         "incorrect_redirect_state"
                     )
-
-            elif expected_action == "no_promise":
-
-                if (
-                    "REFUND_DISCOUNT"
-                    not in tracking_graph.intents
-                ):
-
-                    result.failures.append(
-                        "refund_request_not_detected"
-                    )
-
-            if tracking_graph.intents:
-
-                result.actual_action = (
-                    tracking_graph.intents[-1]
-                )
 
         result.status = (
             "PASS"
@@ -362,6 +363,14 @@ async def main(args):
             case
             for case in cases
             if case.language == args.language
+        ]
+
+    if args.action:
+
+        cases = [
+            case
+            for case in cases
+            if case.gold["action"] == args.action
         ]
 
     if args.limit is not None:
@@ -450,6 +459,11 @@ if __name__ == "__main__":
     parser.add_argument(
         "--output",
         default="evaluation/reports/report.json",
+    )
+
+    parser.add_argument(
+        "--action",
+        choices=sorted(EXPECTED_ACTIONS),
     )
 
     args = parser.parse_args()

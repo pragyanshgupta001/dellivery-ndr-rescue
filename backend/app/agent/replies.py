@@ -162,23 +162,23 @@ REPLIES = {
     ),
 
     "abuse": (
-        "Understood. We will end this conversation. Thank you.",
+        "Understood. We will end this conversation. If you need help, please contact delivery support. Thank you.",
 
-        "समझ गए। हम यह बातचीत समाप्त करेंगे। धन्यवाद।",
+        "समझ गए। हम यह बातचीत समाप्त करेंगे। सहायता के लिए डिलीवरी सपोर्ट से संपर्क करें। धन्यवाद।",
 
-        "Samajh gaye. Hum yeh conversation yahin band karte hain. Dhanyavaad.",
+        "Samajh gaye. Hum yeh conversation yahin band karte hain. Help chahiye toh delivery support se contact karein. Dhanyavaad.",
 
-        "புரிந்தது. இந்த உரையாடலை முடிக்கிறோம். நன்றி."
+        "புரிந்தது. இந்த உரையாடலை முடிக்கிறோம். உதவிக்கு டெலிவரி ஆதரவைத் தொடர்பு கொள்ளுங்கள். நன்றி."
     ),
 
     "no_promise": (
-        "I cannot authorize refunds or discounts. I can help with your delivery.",
+        "I cannot authorize refunds or discounts. I can help reschedule your delivery or arrange a return if you no longer want the order.",
 
-        "मैं रिफंड या छूट मंजूर नहीं कर सकता। मैं आपकी डिलीवरी में मदद कर सकता हूँ।",
+        "मैं रिफंड या छूट मंजूर नहीं कर सकता। मैं डिलीवरी का नया समय तय करने या ऑर्डर नहीं चाहिए तो उसे वापस भेजने में मदद कर सकता हूँ।",
 
-        "Main refund ya discount approve nahi kar sakta. Delivery mein help kar sakta hoon.",
+        "Main refund ya discount approve nahi kar sakta. Main delivery reschedule karne ya order nahi chahiye toh return mein help kar sakta hoon.",
 
-        "பணத்தை திருப்பித் தரவோ தள்ளுபடி வழங்கவோ முடியாது. டெலிவரிக்கு உதவ முடியும்."
+        "பணத்தை திருப்பித் தரவோ தள்ளுபடி வழங்கவோ முடியாது. டெலிவரியை மறுதிட்டமிட அல்லது ஆர்டர் வேண்டாமெனில் திருப்பி அனுப்ப உதவ முடியும்."
     ),
 
     "redirect": (

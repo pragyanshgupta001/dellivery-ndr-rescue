@@ -13,6 +13,10 @@ from app.agent.resolver import (
     start_conversation
 )
 
+from app.repositories.brand_repository import (
+    get_brand_policy, has_automated_actions, BrandPolicyDataError
+)
+
 from app.agent.safety import (
     project_safe_utterance
 )
@@ -866,12 +870,33 @@ class OpsService:
                         conversation
                     )
 
+                try:
+                    policy = await get_brand_policy(
+                        session, shipment.tenant_id, shipment.brand
+                    )
+                except BrandPolicyDataError:
+                    raise OpsConflictError("Brand policy requires correction") from None
+                if (
+                    not policy.allows_language(conversation.language)
+                    or not has_automated_actions(policy)
+                ):
+                    raise OpsConflictError("Brand policy requires human handling")
+
                 self._reset_agent_state(
                     conversation,
                     ndr,
                     shipment,
                     stage="COLLECTING"
                 )
+
+                if conversation.intent and not policy.allows_action(conversation.intent):
+                    conversation.agent_state = {
+                        **conversation.agent_state,
+                        "active_action": None,
+                        "expected_field": None,
+                        "draft": {},
+                    }
+                    conversation.intent = None
 
                 conversation.human_takeover = False
 

@@ -1216,6 +1216,14 @@ input:focus-visible {
   margin: 8px 0 14px;
 }
 
+.customer-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  margin-top: 12px;
+}
+
 .session-token-panel {
   margin-top: 15px;
   padding: 15px;

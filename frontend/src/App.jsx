@@ -14,6 +14,8 @@ import NdrQueuePage from "./pages/NdrQueuePage";
 import ConversationPage from "./pages/ConversationPage";
 import ShipmentTimelinePage from "./pages/ShipmentTimelinePage";
 
+import CustomerChatPage from "./pages/CustomerChatPage";
+
 export default function App() {
   return (
     <Routes>
@@ -56,6 +58,11 @@ export default function App() {
         </Route>
       </Route>
 
+      <Route
+        path="/chat/:id"
+        element={<CustomerChatPage />}
+      />
+      
       <Route
         path="*"
         element={

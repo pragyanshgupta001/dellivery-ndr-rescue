@@ -26,6 +26,7 @@ build/
 
 # Private datasets
 data/
+data/private/
 datasets/
 pilot_pack/
 ndr_events.jsonl
@@ -46,3 +47,10 @@ logs/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Local evaluation report
+backend/evaluation/reports/
+
+# Pilot dataset protection
+sample_conversations.jsonl
+ndr_events.jsonl

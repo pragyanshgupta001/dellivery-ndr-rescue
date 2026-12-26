@@ -13,6 +13,13 @@ const statusColors = {
 
   UNCONTACTED: "neutral",
   CLOSED: "neutral",
+
+  SUCCEEDED: "green",
+  UNKNOWN: "amber",
+  PENDING: "amber",
+  FAILED: "red",
+  CANCELLED: "neutral",
+
 };
 
 export default function StatusBadge({ status }) {

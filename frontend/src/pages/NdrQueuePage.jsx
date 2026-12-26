@@ -1,14 +1,20 @@
-import { useState } from "react";
+import {
+  Link,
+  useSearchParams,
+} from "react-router-dom";
 
 import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  MessageSquare,
+  History,
 } from "lucide-react";
 
 import { opsApi } from "../api/ops";
-
 import { useOpsQuery } from "../hooks/useOpsQuery";
+
+import NdrFilters from "../components/ops/NdrFilters";
 
 import StatusBadge from "../components/StatusBadge";
 
@@ -27,16 +33,38 @@ import {
 const PAGE_SIZE = 20;
 
 export default function NdrQueuePage() {
-  const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] =
+    useSearchParams();
+
+  const rawPage = Number(
+    searchParams.get("page") || 1
+  );
+
+  const page =
+    Number.isInteger(rawPage) && rawPage > 0
+      ? Math.min(rawPage, 10000)
+      : 1;
+
+  const filters = {
+    q: searchParams.get("q") || "",
+    brand: searchParams.get("brand") || "",
+    status: searchParams.get("status") || "",
+    reason_code:
+      searchParams.get("reason_code") || "",
+  };
+
+  const filterKey = JSON.stringify(filters);
 
   const query = useOpsQuery(
-    ["ops", "ndrs", page],
+    ["ops", "ndrs", page, filters],
+
     (token, signal) =>
       opsApi.getNdrs(
         token,
         {
           page,
           per_page: PAGE_SIZE,
+          ...filters,
         },
         signal
       )
@@ -51,6 +79,43 @@ export default function NdrQueuePage() {
     )
   );
 
+  const queryString = searchParams.toString();
+
+  const returnTo = queryString
+    ? `/ops/ndrs?${queryString}`
+    : "/ops/ndrs";
+
+  function applyFilters(values) {
+    const params = new URLSearchParams();
+
+    Object.entries(values).forEach(([key, value]) => {
+      if (value) {
+        params.set(key, value);
+      }
+    });
+
+    // Applying new filters resets pagination.
+    setSearchParams(params);
+  }
+
+  function resetFilters() {
+    setSearchParams({});
+  }
+
+  function changePage(nextPage) {
+    const params = new URLSearchParams(
+      searchParams
+    );
+
+    if (nextPage <= 1) {
+      params.delete("page");
+    } else {
+      params.set("page", String(nextPage));
+    }
+
+    setSearchParams(params);
+  }
+
   return (
     <section>
       <div className="page-heading">
@@ -58,8 +123,8 @@ export default function NdrQueuePage() {
           <h1>NDR queue</h1>
 
           <p>
-            Review failed shipments and their recovery
-            status.
+            Monitor failed shipments and manage customer
+            recovery conversations.
           </p>
         </div>
 
@@ -70,21 +135,22 @@ export default function NdrQueuePage() {
         >
           <RefreshCw
             size={17}
-            className={
-              query.isFetching
-                ? "spin"
-                : ""
-            }
+            className={query.isFetching ? "spin" : ""}
           />
 
           Refresh
         </button>
       </div>
 
+      <NdrFilters
+        key={filterKey}
+        values={filters}
+        onApply={applyFilters}
+        onReset={resetFilters}
+      />
+
       {!data && query.isPending && (
-        <LoadingState
-          message="Loading NDR cases..."
-        />
+        <LoadingState message="Loading NDR cases..." />
       )}
 
       {!data && query.isError && (
@@ -98,7 +164,7 @@ export default function NdrQueuePage() {
         <article className="panel queue-panel">
           <div className="table-heading">
             <strong>
-              {formatNumber(data.total)} NDR cases
+              {formatNumber(data.total)} matching cases
             </strong>
 
             <span className="muted">
@@ -107,10 +173,7 @@ export default function NdrQueuePage() {
           </div>
 
           {query.isError && (
-            <div
-              className="error-banner"
-              role="alert"
-            >
+            <div className="error-banner" role="alert">
               Refresh failed. Showing previously loaded
               records.
             </div>
@@ -118,30 +181,34 @@ export default function NdrQueuePage() {
 
           {data.items.length === 0 ? (
             <EmptyState
-              message="No NDR cases on this page."
+              message="No NDR cases match your filters."
             />
           ) : (
             <div className="table-scroll">
               <table className="ndr-table">
                 <thead>
                   <tr>
-                    <th>AWB</th>
-                    <th>Brand</th>
+                    <th>Shipment</th>
                     <th>Failure reason</th>
                     <th>Attempt</th>
-                    <th>Last attempt</th>
+                    <th>Attempted at</th>
                     <th>Conversation status</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
 
                 <tbody>
                   {data.items.map((ndr) => (
                     <tr key={ndr.ndr_event_id}>
-                      <td className="awb-cell">
-                        {ndr.awb}
-                      </td>
+                      <td>
+                        <div className="awb-cell">
+                          {ndr.awb}
+                        </div>
 
-                      <td>{ndr.brand}</td>
+                        <span className="muted">
+                          {ndr.brand}
+                        </span>
+                      </td>
 
                       <td>
                         {formatReason(ndr.reason_code)}
@@ -160,6 +227,39 @@ export default function NdrQueuePage() {
                           }
                         />
                       </td>
+
+                      <td>
+                        <div className="table-actions">
+                          {ndr.conversation_id && (
+                            <Link
+                              className="icon-button"
+                              aria-label={`Open conversation for ${ndr.awb}`}
+                              title="View conversation"
+                              to={
+                                `/ops/conversations/${ndr.conversation_id}`
+                              }
+                              state={{ returnTo }}
+                            >
+                              <MessageSquare size={18} />
+                            </Link>
+                          )}
+
+                          <Link
+                            className="icon-button"
+                            aria-label={`Open timeline for ${ndr.awb}`}
+                            title="View shipment timeline"
+                            to={
+                              `/ops/shipments/${ndr.shipment_id}/timeline`
+                            }
+                            state={{
+                              returnTo,
+                              awb: ndr.awb,
+                            }}
+                          >
+                            <History size={18} />
+                          </Link>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -171,9 +271,7 @@ export default function NdrQueuePage() {
             <button
               className="btn btn-secondary"
               disabled={page <= 1}
-              onClick={() =>
-                setPage((previous) => previous - 1)
-              }
+              onClick={() => changePage(page - 1)}
             >
               <ChevronLeft size={17} />
               Previous
@@ -186,9 +284,7 @@ export default function NdrQueuePage() {
             <button
               className="btn btn-secondary"
               disabled={page >= totalPages}
-              onClick={() =>
-                setPage((previous) => previous + 1)
-              }
+              onClick={() => changePage(page + 1)}
             >
               Next
               <ChevronRight size={17} />

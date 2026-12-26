@@ -24,6 +24,9 @@ from app.agent.language import normalize_language
 
 from app.agent.templates import OPENING_MESSAGES
 
+from app.core.llm_usage import (
+    track_provider_request
+)
 
 logger = logging.getLogger(__name__)
 
@@ -150,68 +153,119 @@ async def call_gnani(
         }
     }
 
-    async with httpx.AsyncClient(
-        timeout=settings.LLM_TIMEOUT_SECONDS
-    ) as client:
+    with track_provider_request(
+        provider="gnani",
+        model=settings.GNANI_MODEL
+    ) as usage:
 
-        response = await client.post(
-            url,
-            headers=headers,
-            json=payload
-        )
+        async with httpx.AsyncClient(
+            timeout=settings.LLM_TIMEOUT_SECONDS
+        ) as client:
 
-        response.raise_for_status()
-
-        data = response.json()
-
-        choice = data["choices"][0]
-
-        if choice.get("finish_reason") != "stop":
-
-            raise LLMUnavailableError(
-                "Incomplete Gnani response"
+            response = await client.post(
+                url,
+                headers=headers,
+                json=payload
             )
 
-        content = choice["message"]["content"]
+            response.raise_for_status()
 
-        return IntentDecision.model_validate_json(
-            content
-        )
+            data = response.json()
+
+            usage.record_tokens(
+                data.get("usage")
+            )
+
+            choice = data["choices"][0]
+
+            if choice.get("finish_reason") != "stop":
+
+                raise LLMUnavailableError(
+                    "Incomplete Gnani response"
+                )
+
+            content = choice["message"]["content"]
+
+            return IntentDecision.model_validate_json(
+                content
+            )
 
 
 async def call_groq(
     messages: list[dict]
 ) -> IntentDecision:
 
-    api_key = settings.GROQ_API_KEY.get_secret_value()
+    api_key = (
+        settings.GROQ_API_KEY
+        .get_secret_value()
+    )
 
     if not api_key:
+
         raise LLMUnavailableError(
             "Groq API key not configured"
         )
 
     model = ChatGroq(
         model=settings.GROQ_MODEL,
-
         api_key=api_key,
-
         temperature=0,
-
         timeout=settings.LLM_TIMEOUT_SECONDS,
-
         max_retries=0
     )
 
     structured_model = model.with_structured_output(
         IntentDecision,
-        method="function_calling"
+        method="function_calling",
+        include_raw=True
     )
 
-    result = await structured_model.ainvoke(
-        messages
-    )
+    with track_provider_request(
+        provider="groq",
+        model=settings.GROQ_MODEL
+    ) as usage:
 
-    return IntentDecision.model_validate(result)
+        result = await structured_model.ainvoke(
+            messages
+        )
+
+        raw_response = result.get("raw")
+
+        if raw_response is not None:
+
+            token_usage = getattr(
+                raw_response,
+                "usage_metadata",
+                None
+            )
+
+            if not token_usage:
+
+                response_metadata = getattr(
+                    raw_response,
+                    "response_metadata",
+                    {}
+                ) or {}
+
+                token_usage = response_metadata.get(
+                    "token_usage"
+                )
+
+            usage.record_tokens(token_usage)
+
+        if (
+            result.get("parsing_error")
+            is not None
+            or result.get("parsed") is None
+        ):
+
+            raise LLMUnavailableError(
+                "Invalid Groq structured response"
+            )
+
+        return IntentDecision.model_validate(
+            result["parsed"]
+        )
 
 
 async def classify_intent(

@@ -45,6 +45,17 @@ from evaluation.report import (
     print_report,
 )
 
+import json
+
+from app.core.llm_usage import (
+    capture_usage,
+    summarize_usage,
+)
+
+from evaluation.cost import (
+    calculate_estimated_cost
+)
+
 
 REFERENCE_DATE = date(2026, 12, 28)
 
@@ -377,31 +388,57 @@ async def main(args):
 
         cases = cases[:args.limit]
 
+    pricing = {}
+
+    if args.pricing_file:
+
+        with open(
+            args.pricing_file,
+            "r",
+            encoding="utf-8"
+        ) as file:
+
+            pricing = json.load(file)
+
     results = []
 
-    for index, case in enumerate(
-        cases,
-        start=1
-    ):
-
-        result = await evaluate_case(
-            case=case,
-            mode=args.mode,
+    with capture_usage(
+        max_requests=(
+            args.max_provider_requests
+            if args.mode == "live"
+            else 0
         )
+    ) as tracker:
 
-        results.append(result)
+        for index, case in enumerate(
+            cases,
+            start=1
+        ):
 
-        print(
-            f"[{index}/{len(cases)}] "
-            f"{result.conversation_id} | "
-            f"{result.language} | "
-            f"{result.expected_action} | "
-            f"{result.status}"
-        )
+            result = await evaluate_case(
+                case=case,
+                mode=args.mode
+            )
 
-        if args.mode == "live":
+            results.append(result)
 
-            await asyncio.sleep(args.delay)
+            print(
+                f"[{index}/{len(cases)}] "
+                f"{result.conversation_id} | "
+                f"{result.language} | "
+                f"{result.expected_action} | "
+                f"{result.status}"
+            )
+
+            if args.mode == "live":
+
+                await asyncio.sleep(
+                    args.delay
+                )
+
+    usage_summary = summarize_usage(
+        tracker
+    )
 
     report = generate_report(
         results=results,
@@ -410,11 +447,54 @@ async def main(args):
         provider_cost_inr=args.provider_cost_inr,
     )
 
+    report["llm_usage"] = usage_summary
+
+    report["estimated_cost"] = (
+        calculate_estimated_cost(
+            usage_summary=usage_summary,
+            pricing=pricing,
+            correct_recovery_actions=report[
+                "recovery"
+            ][
+                "correct_recovery_actions"
+            ],
+        )
+    )
+
+    report["provider_budget_exhausted"] = (
+        tracker.blocked_requests > 0
+    )
+
     print_report(report)
+
+    print("\nLLM usage:")
+
+    print(
+        json.dumps(
+            report["llm_usage"],
+            indent=2
+        )
+    )
+
+    print("\nEstimated cost:")
+
+    print(
+        json.dumps(
+            report["estimated_cost"],
+            indent=2
+        )
+    )
+
+    if tracker.blocked_requests:
+
+        print(
+            "\nWARNING: Provider budget exhausted. "
+            "Some evaluations used fallback behaviour."
+        )
 
     save_report(
         report,
-        Path(args.output),
+        Path(args.output)
     )
 
 
@@ -466,6 +546,18 @@ if __name__ == "__main__":
         choices=sorted(EXPECTED_ACTIONS),
     )
 
+    parser.add_argument(
+        "--max-provider-requests",
+        type=int,
+        default=50,
+    )
+
+    parser.add_argument(
+        "--pricing-file",
+        type=str,
+        default=None,
+    )
+
     args = parser.parse_args()
 
     if args.limit is not None and args.limit < 1:
@@ -480,6 +572,12 @@ if __name__ == "__main__":
     ):
         parser.error(
             "--provider-cost-inr cannot be negative"
+        )
+
+    if args.max_provider_requests < 1:
+
+        parser.error(
+            "--max-provider-requests must be positive"
         )
 
     asyncio.run(main(args))

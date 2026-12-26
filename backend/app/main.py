@@ -12,12 +12,24 @@ from app.api.routes.evaluation import (
     router as evaluation_router
 )
 
+from app.api.routes.ops import (
+    router as ops_router
+)
+
+from app.api.routes.chat import (
+    router as chat_router
+)
+
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description="AI-powered failed delivery recovery platform",
     lifespan=database_lifespan
 )
+
+app.include_router(ops_router)
+
+app.include_router(chat_router)
 
 if settings.ENABLE_EVAL_ROUTES:
 

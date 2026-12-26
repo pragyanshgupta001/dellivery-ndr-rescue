@@ -42,6 +42,13 @@ def test_stop_case_insensitive():
 
     assert is_stop_request("stop!") is True
 
+def test_hinglish_opt_out():
+
+    assert is_stop_request(
+        "stop bhejna band karo"
+    ) is True
+
+
 
 def test_abusive_stop_is_not_opt_out():
 

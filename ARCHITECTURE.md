@@ -164,3 +164,7 @@ Week 1: compare pilot vs control brands and segment by NDR reason, language, att
 ## 8. Known limitations
 
 Free-tier service availability, imperfect multilingual outcome accuracy, simulated customer channel, no verified real-world delivery savings, no outbound voice, demo token rather than individual employee identities, and no claimed full coverage of hidden evaluation cases. Current deployment is suitable for a sandbox pilot; a real rollout requires always-on scheduling, proper communication consent, dedicated worker monitoring, security/privacy review, and production reconciliation testing.
+
+## Public demo isolation
+
+The opt-in public demo code authorizes only explicitly allowlisted GET operations. Requests use a synthetic in-memory read service with no database, Redis, TMS or LLM access. The private ops token and evaluator routes retain their original behavior. All mutation and customer-session creation endpoints reject demo access. Demo metrics and transcripts are illustrative, not live pilot results.

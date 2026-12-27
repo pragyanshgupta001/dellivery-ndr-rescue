@@ -57,6 +57,7 @@ class Settings(BaseSettings):
 
     # Operations console security
     OPS_API_TOKEN: SecretStr = SecretStr("")
+    OPS_DEMO_ENABLED: bool = False
 
     # Customer channel security
     CHAT_TOKEN_SECRET: SecretStr = SecretStr("")

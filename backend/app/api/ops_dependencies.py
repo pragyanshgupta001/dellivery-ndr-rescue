@@ -1,5 +1,7 @@
 import hashlib
 
+from app.api.demo_access import DEMO_CODE, demo_allowed, PublicDemoService
+
 from uuid import UUID
 
 from fastapi import (
@@ -45,9 +47,19 @@ bearer = HTTPBearer(
 
 
 async def require_ops(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None
     = Depends(bearer)
 ):
+
+    request.state.public_demo = False
+    if credentials is not None and credentials.credentials == DEMO_CODE:
+        if not settings.OPS_DEMO_ENABLED:
+            raise HTTPException(401, "Public demo is disabled")
+        if not demo_allowed(request):
+            raise HTTPException(403, "Public demo is read-only. Use authorized operations access to make changes.")
+        request.state.public_demo = True
+        return
 
     expected_token = (
         settings.OPS_API_TOKEN
@@ -118,6 +130,10 @@ async def require_chat_access(
 async def get_pilot_service(
     request: Request
 ):
+    if getattr(request.state, "public_demo", False):
+        yield PublicDemoService()
+        return
+
 
     api_key = (
         settings.TMS_API_KEY

@@ -1,6 +1,8 @@
 """Database-only ops configuration service; no TMS or Redis client needed."""
 import hashlib
 
+from app.api.demo_access import PublicDemoService
+
 from fastapi import HTTPException, Request
 from sqlalchemy import select
 
@@ -10,6 +12,8 @@ from app.services.brand_config_service import BrandConfigService
 
 
 async def get_brand_config_service(request: Request):
+    if getattr(request.state, "public_demo", False):
+        return PublicDemoService()
     key = settings.TMS_API_KEY.get_secret_value()
     if not key:
         raise HTTPException(503, "Pilot tenant is not configured")

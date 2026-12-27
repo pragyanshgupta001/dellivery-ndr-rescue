@@ -1,5 +1,15 @@
 # Dellivery NDR Rescue
 
+## Public demo access
+
+### Public demo login
+
+- Visit https://pragyansh-dellivery-ndr-rescue.vercel.app/ and enter **dellivery-demo**.
+- This intentionally public code opens a read-only dashboard showing six fictional shipments, example metrics, synthetic conversations, timelines and brand settings. It does not access the pilot database or write to the TMS.
+- Takeover, chat-session creation, human messages and brand changes require the private ops token. Automated evaluation endpoints still use the evaluator's own TMS sandbox key and the real agent.
+- Enable with `OPS_DEMO_ENABLED=true` on Render. Disable by setting it to false. Never set the private `OPS_API_TOKEN` to the public demo code.
+
+
 A multilingual, WhatsApp-style delivery recovery agent and operations console for the India AI Open Forward Deployed Engineer build challenge.
 
 ## Live demo

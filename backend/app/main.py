@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import traceback
 
 from contextlib import asynccontextmanager
 
@@ -48,9 +49,27 @@ async def supervise_worker():
 
         except Exception as exc:
             logger.error(
-                "Background worker failed: %s",
+                "Background worker failed: %s.%s",
+                type(exc).__module__,
                 type(exc).__name__
             )
+
+            original = getattr(exc, "orig", None)
+
+            if original is not None:
+                logger.error(
+                    "Underlying error: %s.%s",
+                    type(original).__module__,
+                    type(original).__name__
+                )
+
+            for frame in traceback.extract_tb(exc.__traceback__):
+                logger.error(
+                    "Worker traceback: %s:%s in %s",
+                    frame.filename,
+                    frame.lineno,
+                    frame.name
+                )
 
             await asyncio.sleep(15)
 

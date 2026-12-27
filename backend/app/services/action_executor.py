@@ -23,6 +23,10 @@ from app.schemas.actions import (
     ActionStatus
 )
 
+from app.repositories.brand_repository import (
+    get_brand_policy, BrandPolicyDataError
+)
+
 from app.services.action_utils import (
     ActionValidationError,
     ActionConflictError,
@@ -43,6 +47,11 @@ ACTION_ENDPOINTS = {
 
 
 class ActionExecutionError(RuntimeError):
+    pass
+
+
+class BrandActionDeniedError(ActionValidationError):
+    """A new write was never authorized by the current brand policy."""
     pass
 
 
@@ -230,7 +239,20 @@ class ActionExecutor:
                 proposal_version
             )
 
+            # The durable preparation transaction is the authorization cutoff.
+            # Existing prepared actions are reconciled using their original key.
             if action_type != ActionType.OPT_OUT:
+                try:
+                    policy = await get_brand_policy(
+                        session, shipment.tenant_id, shipment.brand, authorize=True
+                    )
+                except BrandPolicyDataError:
+                    raise BrandActionDeniedError("Invalid brand policy") from None
+                if (
+                    not policy.allows_action(action_type)
+                    or not policy.allows_language(conversation.language)
+                ):
+                    raise BrandActionDeniedError("Action restricted by brand policy")
 
                 unresolved_action = await session.scalar(
                     select(TmsAction.id).where(

@@ -38,6 +38,12 @@ from app.services.ops_service import (
     OpsPolicyError
 )
 
+from app.api.brand_dependencies import get_brand_config_service
+from app.services.brand_config_service import BrandConfigService
+from app.schemas.brand_management import (
+    BrandSummary, BrandConfigView, BrandPolicyUpdate
+)
+
 from app.schemas.ops import (
     NdrPage,
     MetricsResponse,
@@ -321,3 +327,25 @@ async def customer_session(
         "token": token,
         "expires_in": ttl
     }
+
+# Query parameter preserves the exact canonical brand, including spaces.
+@router.get("/brands", response_model=list[BrandSummary])
+async def brands(service: BrandConfigService = Depends(get_brand_config_service)):
+    return await service.list_brands()
+
+
+@router.get("/brand-config", response_model=BrandConfigView)
+async def brand_config(
+    brand: str = Query(..., min_length=1, max_length=100),
+    service: BrandConfigService = Depends(get_brand_config_service),
+):
+    return await service.get_config(brand)
+
+
+@router.put("/brand-config", response_model=BrandConfigView)
+async def update_brand_config(
+    policy: BrandPolicyUpdate,
+    brand: str = Query(..., min_length=1, max_length=100),
+    service: BrandConfigService = Depends(get_brand_config_service),
+):
+    return await service.update_config(brand, policy)

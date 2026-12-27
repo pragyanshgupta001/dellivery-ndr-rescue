@@ -36,6 +36,7 @@ from app.agent.resolver import (
 
 from app.agent.safety import (
     is_stop_request,
+    detect_safety_intent,
     project_safe_utterance
 )
 
@@ -47,6 +48,13 @@ from app.agent.replies import (
 from app.schemas.actions import ActionType
 
 from app.services.action_executor import ActionExecutor
+from app.repositories.brand_repository import (
+    get_brand_policy, has_automated_actions, BrandPolicyDataError
+)
+from app.agent.brand_messages import (
+    brand_opening, policy_handoff_message, RESTRICTED_REFUND_REPLY
+)
+from app.agent.language import detect_language, normalize_language
 
 
 class ConversationNotFoundError(ValueError):
@@ -420,6 +428,20 @@ class ConversationService:
             state.stage
         ]
 
+    def _brand_handoff(self, session, conversation, shipment, state, reason):
+        state.stage = "HANDOFF"
+        state.proposal = None
+        state.active_action = None
+        state.draft = {}
+        state.expected_field = None
+        conversation.human_takeover = True
+        self._save_state(conversation, state)
+        self._timeline(
+            session, conversation, shipment, "BRAND_POLICY_HANDOFF", "SYSTEM",
+            {"reason": reason},
+        )
+        return policy_handoff_message(state.language)
+
     async def start_for_ndr(
         self,
         ndr_event_id: UUID
@@ -541,10 +563,22 @@ class ConversationService:
                     "NDR is no longer open"
                 )
 
+            policy = None
+            try:
+                policy = await get_brand_policy(
+                    session, shipment.tenant_id, shipment.brand
+                )
+            except BrandPolicyDataError:
+                pass
+
+            preferred = shipment.preferred_language
+            language = (
+                normalize_language(preferred) if preferred
+                else policy.default_language if policy else "en"
+            )
             result = start_conversation(
                 reason_code=ndr.reason_code,
-
-                language=shipment.preferred_language,
+                language=language,
 
                 payment_mode=shipment.payment_mode,
 
@@ -596,6 +630,26 @@ class ConversationService:
 
                     messages=[]
                 )
+
+            if (
+                policy is None
+                or not policy.allows_language(state.language)
+                or not has_automated_actions(policy)
+            ):
+                result.messages = [self._brand_handoff(
+                    session, conversation, shipment, state,
+                    "BRAND_AUTOMATION_UNAVAILABLE",
+                )]
+            else:
+                if state.active_action and not policy.allows_action(state.active_action):
+                    state.active_action = None
+                    state.draft = {}
+                    state.expected_field = None
+                self._save_state(conversation, state)
+                result.messages = [
+                    brand_opening(policy, state.language, message)
+                    for message in result.messages
+                ]
 
             conversation.contacted_at = datetime.now(
                 timezone.utc
@@ -741,14 +795,78 @@ class ConversationService:
 
                 return [], None
 
+            # STOP, closed conversations and existing confirmed actions retain
+            # their original safety/reconciliation paths.
+            policy = None
+            safety_intent = detect_safety_intent(message)
+            enforce_policy = (
+                safety_intent not in {"OPT_OUT", "ABUSE", "REFUND_DISCOUNT"}
+                and state.stage not in {"CONFIRMED", "CLOSED", "OPTED_OUT", "HANDOFF"}
+            )
+            if enforce_policy:
+                try:
+                    policy = await get_brand_policy(
+                        session, shipment.tenant_id, shipment.brand
+                    )
+                except BrandPolicyDataError:
+                    pass
+                language = detect_language(message, state.language)
+                if (
+                    policy is None
+                    or not policy.allows_language(language)
+                    or not has_automated_actions(policy)
+                ):
+                    state.language = language
+                    response = self._brand_handoff(
+                        session, conversation, shipment, state,
+                        "BRAND_AUTOMATION_UNAVAILABLE",
+                    )
+                    self._save_message(
+                        session, conversation, shipment, "AGENT", response, state.language
+                    )
+                    return [response], None
+
             result = await self.resolver.handle_turn(
                 previous_state=state,
-
                 message=message
             )
 
             new_state = result.state
-
+            if safety_intent == "REFUND_DISCOUNT" and result.messages:
+                try:
+                    refund_policy = await get_brand_policy(
+                        session, shipment.tenant_id, shipment.brand
+                    )
+                except BrandPolicyDataError:
+                    refund_policy = None
+                if (
+                    refund_policy is None
+                    or not refund_policy.allows_action(ActionType.REATTEMPT)
+                    or not refund_policy.allows_action(ActionType.CONFIRM_RTO)
+                    or not refund_policy.allows_language(new_state.language)
+                ):
+                    result.messages = [RESTRICTED_REFUND_REPLY[new_state.language]]
+                    # The fixed safety reply does not offer restricted actions.
+                    # Transfer rather than continuing a restricted conversation.
+                    self._brand_handoff(
+                        session, conversation, shipment, new_state,
+                        "BRAND_REFUND_REQUEST_HANDOFF",
+                    )
+            if enforce_policy and new_state.stage not in {"CLOSED", "OPTED_OUT", "HANDOFF"}:
+                proposed = result.ready_action or new_state.proposal
+                action_type = proposed.action_type if proposed else new_state.active_action
+                if (
+                    not policy.allows_language(new_state.language)
+                    or (action_type and not policy.allows_action(action_type))
+                ):
+                    response = self._brand_handoff(
+                        session, conversation, shipment, new_state,
+                        "BRAND_ACTION_OR_LANGUAGE_RESTRICTED",
+                    )
+                    self._save_message(
+                        session, conversation, shipment, "AGENT", response, new_state.language
+                    )
+                    return [response], None
             self._save_state(
                 conversation,
 
@@ -1006,8 +1124,24 @@ class ConversationService:
                 and not conversation.human_takeover
             )
 
-            if not succeeded:
+            # A refused new authorization is not an uncertain TMS write.
+            if (
+                error_code == "BrandActionDeniedError"
+                and action_record is None
+                and not is_stop
+            ):
+                response = self._brand_handoff(
+                    session, conversation, shipment, state,
+                    "BRAND_ACTION_OR_LANGUAGE_RESTRICTED",
+                )
+                if automated_reply_allowed:
+                    self._save_message(
+                        session, conversation, shipment, "AGENT", response, state.language
+                    )
+                    return [response]
+                return []
 
+            if not succeeded:
                 self._timeline(
                     session,
 

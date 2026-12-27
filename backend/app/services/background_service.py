@@ -27,6 +27,12 @@ from app.services.conversation_service import (
     ConversationBusyError
 )
 
+from app.repositories.brand_repository import (
+    get_brand_policy, has_automated_actions, BrandPolicyDataError
+)
+from app.agent.brand_messages import GENERIC_REMINDER
+from app.schemas.actions import ActionType
+
 from app.services.ingestion import (
     IngestionService
 )
@@ -605,16 +611,50 @@ class BackgroundService:
 
                     return
 
-                if job.job_type == "REMINDER":
+                try:
+                    policy = await get_brand_policy(
+                        session, shipment.tenant_id, shipment.brand
+                    )
+                except BrandPolicyDataError:
+                    policy = None
+                if (
+                    policy is None
+                    or not policy.allows_language(conversation.language)
+                    or not has_automated_actions(policy)
+                ):
+                    conversation.status = "HANDOFF"
+                    conversation.human_takeover = True
+                    conversation.intent = None
+                    conversation.agent_state = {
+                        **(conversation.agent_state or {}),
+                        "stage": "HANDOFF",
+                        "proposal": None,
+                        "active_action": None,
+                        "draft": {},
+                        "expected_field": None,
+                    }
+                    conversation.updated_at = now
+                    job.status = "CANCELLED"
+                    session.add(TimelineEvent(
+                        shipment_id=shipment.id,
+                        event_type="BRAND_POLICY_HANDOFF",
+                        actor="SYSTEM",
+                        details={"conversation_id": str(conversation.id),
+                                 "reason": "BRAND_AUTOMATION_UNAVAILABLE"},
+                    ))
+                    return
 
+                if job.job_type == "REMINDER":
                     if conversation.reminder_sent:
 
                         job.status = "CANCELLED"
 
                         return
 
-                    text = reminder_text(
-                        conversation.language
+                    text = (
+                        reminder_text(conversation.language)
+                        if policy.allows_action(ActionType.REATTEMPT)
+                        else GENERIC_REMINDER[conversation.language]
                     )
 
                     session.add(

@@ -16,6 +16,8 @@ import ShipmentTimelinePage from "./pages/ShipmentTimelinePage";
 
 import CustomerChatPage from "./pages/CustomerChatPage";
 
+import BrandSettingsPage from "./pages/BrandSettingsPage";
+
 export default function App() {
   return (
     <Routes>
@@ -54,6 +56,11 @@ export default function App() {
           <Route
             path="shipments/:id/timeline"
             element={<ShipmentTimelinePage />}
+          />
+
+          <Route
+            path="brands"
+            element={<BrandSettingsPage />}
           />
         </Route>
       </Route>

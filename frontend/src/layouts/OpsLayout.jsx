@@ -25,6 +25,11 @@ const navigation = [
     label: "NDR queue",
     icon: ListFilter,
   },
+  {
+    to: "/ops/brands",
+    label: "Brand configuration",
+    icon: PackageCheck,
+  },
 ];
 
 export default function OpsLayout() {

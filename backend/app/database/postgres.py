@@ -24,9 +24,10 @@ async def database_lifespan(app: FastAPI):
             database_url,
             echo=False,
             pool_pre_ping=True,
+            pool_recycle=300,
             pool_size=5,
             max_overflow=5,
-            pool_timeout=300,
+            pool_timeout=30,
             connect_args={"timeout": 30},
             hide_parameters=True
         )

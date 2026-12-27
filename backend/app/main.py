@@ -1,3 +1,8 @@
+import asyncio
+import logging
+
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -20,11 +25,76 @@ from app.api.routes.chat import (
     router as chat_router
 )
 
+from app.workers.ndr_worker import main as run_ndr_worker
+
+logger = logging.getLogger(__name__)
+
+
+async def supervise_worker():
+
+    while True:
+
+        try:
+            await run_ndr_worker()
+
+            logger.warning(
+                "Background worker exited"
+            )
+
+            return
+
+        except asyncio.CancelledError:
+            raise
+
+        except Exception as exc:
+            logger.error(
+                "Background worker failed: %s",
+                type(exc).__name__
+            )
+
+            await asyncio.sleep(15)
+
+@asynccontextmanager
+async def application_lifespan(app: FastAPI):
+
+    async with database_lifespan(app):
+
+        worker_task = None
+
+        if settings.WORKER_ENABLED:
+
+            worker_task = asyncio.create_task(
+                supervise_worker(),
+                name="ndr-background-worker"
+            )
+
+            logger.info(
+                "Background worker task scheduled"
+            )
+
+        try:
+            yield
+
+        finally:
+
+            if worker_task is not None:
+
+                worker_task.cancel()
+
+                await asyncio.gather(
+                    worker_task,
+                    return_exceptions=True
+                )
+
+                logger.info(
+                    "Background worker stopped"
+                )
+
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description="AI-powered failed delivery recovery platform",
-    lifespan=database_lifespan
+    lifespan=application_lifespan
 )
 
 app.include_router(ops_router)

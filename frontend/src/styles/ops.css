@@ -352,6 +352,7 @@ input:focus-visible {
   font-size: 1.9rem;
   line-height: 1.2;
   letter-spacing: -0.035em;
+  color: #0f172a;
 }
 
 .page-heading p {

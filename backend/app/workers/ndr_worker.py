@@ -118,6 +118,11 @@ async def main():
     engine = create_async_engine(
         settings.DATABASE_URL.get_secret_value(),
         pool_pre_ping=True,
+        pool_recycle=300,
+        pool_size=2,
+        max_overflow=2,
+        pool_timeout=30,
+        connect_args={"timeout": 30},
         hide_parameters=True
     )
 
